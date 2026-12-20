@@ -1,4 +1,5 @@
 from openai import OpenAI
+
 from datapilot.config import Config
 
 
@@ -11,16 +12,16 @@ class LLMClient:
 
     def chat(self, prompt: str) -> str:
         response = self.client.chat.completions.create(
-            model="deepseek-chat",
+            model=Config.LLM_MODEL,
             messages=[
                 {"role": "user", "content": prompt}
             ]
         )
 
-        return response.choices[0].message.content
+        return response.choices[0].message.content or ""
+
 
 if __name__ == "__main__":
     llm = LLMClient()
-    print("正在请求 DeepSeek…", flush=True)
     result = llm.chat("你好，请简单介绍一下你自己")
     print(result)
