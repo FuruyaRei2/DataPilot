@@ -28,3 +28,5 @@ logs/
 .pytest_cache/
 .coverage
 htmlcov/
+# Local embedding models and vector collections
+.rag/
