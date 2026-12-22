@@ -52,13 +52,25 @@ def get_sales_by_region(region: str) -> float:
 
     return _calculate_sales(filtered_orders)
 
-if __name__ == "__main__":
-    categories = ["手机", "汽车", "电脑", "冰箱"]
-    for i in categories:
-        try:
-            result = get_sales_by_category(i)
-            print(result)
-        except ValueError as e:
-            print(f"查询失败：{e}")
+def get_top_products(limit: int = 3) -> dict[str, float]:
+    """查询销售额最高的前 limit 个商品。"""
 
-        print("程序继续运行")
+    if type(limit) is not int or limit <= 0:
+        raise ValueError("limit 必须为正整数")
+
+    orders = load_orders()
+
+    orders["sales"] = orders["price"] * orders["quantity"]
+
+    product_sales = orders.groupby("product")["sales"].sum()
+
+    sorted_sales = product_sales.sort_values(ascending=False)
+
+    top_products = sorted_sales.head(limit)
+
+    return top_products.astype(float).to_dict()
+
+if __name__ == "__main__":
+    print(get_top_products())
+    print(get_top_products(2))
+    print(get_top_products(1))
