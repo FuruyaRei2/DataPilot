@@ -64,6 +64,47 @@ CASES = (
 )
 
 
+def extended_cases():
+    """100 regression cases for the fixed 2026 fixture, including the six base cases."""
+    cases = list(CASES)
+    for city in ("北京", "上海", "广州", "深圳", "杭州", "成都", "武汉", "南京", "西安", "重庆"):
+        for status, label in (("paid", "已支付"), ("cancelled", "已取消"),
+                              ("pending", "待付款"), ("refunded", "已退款")):
+            cases.append(Case(
+                f"{city}的{label}订单共有多少笔？只返回数量。",
+                f"SELECT COUNT(DISTINCT order_id) FROM orders WHERE region='{city}' AND status='{status}'",
+                f"SELECT COUNT(*) AS n FROM orders WHERE status='{status}' AND region='{city}'",
+            ))
+        for metric, expr in (("销售额", "unit_price*quantity"), ("销量（件数）", "quantity"),
+                             ("购买人数", "buyers")):
+            ref = f"SELECT SUM({expr}) FROM order_items WHERE order_id IN (SELECT order_id FROM orders WHERE region='{city}' AND status='paid')"
+            field = f"SUM({expr})"
+            if expr == "buyers":
+                ref = f"SELECT COUNT(DISTINCT user_id) FROM orders WHERE status='paid' AND region='{city}'"
+                field = "COUNT(DISTINCT o.user_id)"
+            cases.append(Case(
+                f"{city}已支付订单的{metric}是多少？只返回数字。",
+                ref,
+                f"""SELECT {field} AS value FROM orders o JOIN order_items i ON i.order_id=o.order_id
+                    WHERE o.region='{city}' AND o.status='paid'""",
+            ))
+    for month in range(1, 13):
+        start = f"2026-{month:02d}-01"
+        end = f"2026-{month+1:02d}-01" if month < 12 else "2027-01-01"
+        for metric, field in (("销售额", "SUM(i.unit_price*i.quantity)"),
+                              ("已支付订单数", "COUNT(DISTINCT o.order_id)")):
+            ref = f"SELECT order_id FROM orders WHERE YEAR(order_time)=2026 AND MONTH(order_time)={month} AND status='paid'"
+            reference = (f"SELECT SUM(unit_price*quantity) FROM order_items WHERE order_id IN ({ref})"
+                         if metric == "销售额" else f"SELECT COUNT(*) FROM ({ref}) AS selected")
+            cases.append(Case(
+                f"2026年{month}月的{metric}是多少？只返回数字。",
+                reference,
+                f"""SELECT {field} AS value FROM orders o JOIN order_items i ON o.order_id=i.order_id
+                    WHERE o.status='paid' AND o.order_time>='{start}' AND o.order_time<'{end}'""",
+            ))
+    return cases
+
+
 class Replay:
     """Exercise tool calls locally. Inject a missing column to verify recovery."""
 
@@ -90,7 +131,8 @@ def normalize(rows):
     return [tuple(scalar(v) for v in row) for row in rows]
 
 
-def evaluate(live: bool, mode="full"):
+def evaluate(live: bool, mode="full", extended=False):
+    cases = extended_cases() if extended else CASES
     schema = reflect_schema()
     from datapilot.retrieval.search import Retriever
     retriever = Retriever(schema) if mode != "full" else None
@@ -99,7 +141,7 @@ def evaluate(live: bool, mode="full"):
     print("真实模型执行结果评测" if live else "本地回放（不衡量模型准确率）")
     passed = executed = corrected = 0
     start = perf_counter()
-    for i, case in enumerate(CASES, 1):
+    for i, case in enumerate(cases, 1):
         with reader_engine().connect() as conn:
             expected = normalize(conn.execute(text(case.reference)).all())
         agent = DataPilotAgent(llm=llm or Replay(case), schema=schema, verbose=False,
@@ -123,7 +165,7 @@ def evaluate(live: bool, mode="full"):
               f"模型轮数={turn.model_steps} 工具请求={turn.calls} 错误={len(turn.errors)}")
         if not match:
             print("最后一次执行：", result["sql"] if result else "无有效 SQL", turn.errors)
-    n = len(CASES)
+    n = len(cases)
     print(f"执行成功 {executed}/{n} 结果匹配 {passed}/{n} 纠错后匹配 {corrected} "
           f"总耗时 {perf_counter()-start:.2f}s")
     if llm:
@@ -136,5 +178,6 @@ if __name__ == "__main__":
     parser.add_argument("--live", action="store_true", help="向配置的模型发送表结构、问题及工具结果，消耗 API 额度")
     from datapilot.retrieval.search import MODES
     parser.add_argument("--rag", choices=("full", *MODES), default="full")
+    parser.add_argument("--extended", action="store_true", help="扩展至 100 题，配合 --live 会增加费用")
     args = parser.parse_args()
-    raise SystemExit(0 if evaluate(args.live, args.rag) else 1)
+    raise SystemExit(0 if evaluate(args.live, args.rag, args.extended) else 1)

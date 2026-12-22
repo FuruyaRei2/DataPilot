@@ -2,6 +2,58 @@
 
 用中文查询模拟电商数据。默认数据源是 Docker 中的 MySQL 8.4，保留原来的 CSV 练习模式。两种模式各用一套工具，统计范围不同。
 
+## 本地演示
+
+![销售概览、月度趋势、地区排名与会话界面](docs/dashboard.png)
+
+完成下文首次数据库初始化后，在项目根目录运行：
+
+```bash
+docker compose --profile app up -d --build
+docker compose --profile app ps
+```
+
+打开 [销售分析工作台](http://127.0.0.1:8088) 或 [FastAPI 文档](http://127.0.0.1:8088/docs)。等待数据库就绪后访问 [健康检查](http://127.0.0.1:8088/api/health)。首页展示近一次查询的已支付销售额、订单量、客单价、月份和地区排行，Redis 缓存 60 秒。页面加载只查本地服务，点击发送才调用模型。向量相关模式需先下载下文的模型文件。
+
+例如输入「北京地区的客单价是多少？」，追问「那上海呢？」。展开回答下方的执行路径可查看命中的知识、实际 SQL 和表格。Web 仅绑定本机，面向个人演示，没有多用户登录、鉴权和费用配额，请勿直接对公网开放。Web 容器只获得只读密码及模型配置，Redis 不映射宿主机端口。停用页面时运行 `docker compose --profile app stop web redis`，不会停止 MySQL。
+
+### LangGraph 与会话
+
+每个问题调用一次 [StateGraph](src/datapilot/workflow.py)。节点之间传递消息、工具轨迹、错误和结果。成功结束才写回会话，失败不保存半轮工具调用。
+
+```mermaid
+flowchart LR
+  S([开始]) -->|RAG| R[retrieve 检索]
+  S -->|全量或 CSV| D[decide 模型决策]
+  R --> D
+  D -->|工具请求| T[tools 校验和执行]
+  T -->|返回结果| D
+  T -->|可修复错误| F[recover 恢复全量上下文]
+  F --> D
+  T -->|达到上限| E[finish]
+  D -->|回答| E
+```
+
+[FastAPI](src/datapilot/api.py) 使用随机 HttpOnly Cookie 区分浏览器。Redis 保存最近 5 轮，最后一次写入 1 小时后失效；Redis 重启或内存压力也可能清除会话。历史记录包含用户问题、SQL 和汇总结果。写请求需发送 `X-DataPilot: 1`。GET /api/history 恢复对话，POST /api/chat 接受 `{"question":"总销售额是多少？","mode":"full"}`，DELETE /api/history 清空会话。终端版只保留进程内记忆。
+
+### MCP 与回归测试
+
+```bash
+uv run python -m datapilot.mcp_server
+```
+
+上述命令为 MCP 客户端启动 stdio 服务，不是交互式聊天。客户端工作目录设为项目根目录，命令为 uv，参数依次是 run、python、-m、datapilot.mcp_server。服务提供 describe_sales、search_metrics、query_sales，沿用只读账号和 SQLGlot 校验。执行 `uv run datapilot --mcp` 可在 CLI 将 SQL 请求改由 MCP 子进程执行（每次启动一个子进程，有额外延迟）。Web 默认使用同进程执行器。
+
+以下检查使用本地模拟数据，无需调用付费模型：
+
+```bash
+uv run python scripts/check_mcp.py
+docker compose --profile app exec -T web python - < scripts/check_web.py
+uv run python scripts/evaluate.py --extended --rag hybrid
+```
+
+Web 检查按本项目固定数据集验证 12 个月和 20,000 笔订单。扩展回放包含原 6 题、70 道地区和状态变体、24 道逐月统计，检验执行结果及纠错流程。此次运行匹配 100/100，使用固定工具请求，不衡量模型对陌生问题的泛化能力。只有另加 `--live` 才会将这 100 题发给外部模型并产生费用。
+
 ## 已配置好的项目
 
 在 DataPilot 根目录运行。第一次使用请先按下文初始化。
