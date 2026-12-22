@@ -1,6 +1,5 @@
 import argparse
 import json
-from dataclasses import dataclass, field
 
 from openai import APIError
 from sqlalchemy.exc import SQLAlchemyError
@@ -10,15 +9,7 @@ from datapilot.database.schema import Schema, reflect_schema
 from datapilot.llm import LLMClient
 from datapilot.retrieval.search import MODES, Retriever
 from datapilot.tools.sql import SQL_TOOL, sql_prompt
-
-
-@dataclass
-class Turn:
-    """本次问答的工具轨迹，供 CLI 和评测读取。"""
-    results: list[dict] = field(default_factory=list)
-    errors: list[str] = field(default_factory=list)
-    calls: int = 0
-    model_steps: int = 0
+from datapilot.workflow import Turn, build_graph
 
 
 class DataPilotAgent:
@@ -50,15 +41,11 @@ class DataPilotAgent:
             if retrieval != "full":
                 self.retriever = retriever or Retriever(self.schema)
         self.clear_memory()
+        self.graph = build_graph(self)
 
     def clear_memory(self):
         self.messages = [{"role": "system", "content": self.system_prompt}]
         self.turn = Turn()
-
-    def _trim_memory(self):
-        indices = [i for i, m in enumerate(self.messages) if m["role"] == "user"]
-        if len(indices) > self.max_history_turns:
-            self.messages = [self.messages[0], *self.messages[indices[-self.max_history_turns]:]]
 
     def _execute(self, name, raw_args):
         args = json.loads(raw_args)
@@ -72,76 +59,29 @@ class DataPilotAgent:
             raise ValueError("仅允许 query_sales，参数为 sql")
         return execute_query(args["sql"], self.schema)
 
-    def _retrieve(self, question):
-        prior = [m["content"] for m in self.messages if m["role"] == "user"][:-1]
+    def retrieve(self, messages):
+        question = messages[-1]["content"]
+        prior = [m["content"] for m in messages if m["role"] == "user"][:-1]
         if prior and (len(question) < 8 or question.startswith(("那", "它", "这", "再"))):
             question = prior[-1] + " " + question
         subset, knowledge, hits = self.retriever.context(question, self.retrieval)
         prompt = sql_prompt(subset, knowledge) if knowledge else self.system_prompt
-        self.messages[0] = {"role": "system", "content": prompt}
         if self.verbose:
             print("命中知识：", hits, "选表：", list(subset.columns))
 
+        return prompt, hits
+
     def run(self, user_input: str) -> str:
-        # 失败的请求不应留下未配对的 tool_calls 或挤掉上一轮历史。
-        previous = self.messages.copy()
-        self.turn = Turn()
-        self.messages.append({"role": "user", "content": user_input})
-        self._trim_memory()
-        try:
-            if self.retriever:
-                self._retrieve(user_input)
-            return self._loop()
-        except Exception:
-            self.messages = previous
-            raise
-
-    def _loop(self) -> str:
-        for _ in range(self.max_steps):
-            self.turn.model_steps += 1
-            msg = self.llm.chat_with_tools(messages=self.messages, tools=self.tools)
-            if not msg.tool_calls:
-                answer = msg.content or "未获得有效回答。"
-                if self.turn.errors and not self.turn.results:
-                    answer = "查询未成功，无法确认结果。" + self.turn.errors[-1]
-                self.messages.append({"role": "assistant", "content": answer})
-                return answer
-
-            self.messages.append({
-                "role": "assistant", "content": msg.content,
-                "tool_calls": [call.model_dump(include={"id", "type", "function"}) for call in msg.tool_calls],
-            })
-            failed = False
-            for call in msg.tool_calls:
-                name = call.function.name
-                self.turn.calls += 1
-                try:
-                    if not self.csv and self.turn.calls > self.max_sql_attempts:
-                        raise ValueError("已达到查询次数上限")
-                    result = self._execute(name, call.function.arguments)
-                    self.turn.results.append(result)
-                    if self.verbose:
-                        print(f"工具 {name} →", result if self.csv else result["sql"])
-                except (ValueError, TypeError) as exc:
-                    # 不把连接错误、凭据或数据库堆栈发送给模型。
-                    failed = True
-                    if self.retriever:
-                        self.messages[0] = {"role": "system", "content": self.system_prompt}
-                    hint = str(exc)
-                    self.turn.errors.append(hint)
-                    result = {"error": hint, "action": "请根据表结构及错误提示修正参数后重试"}
-                    if self.verbose:
-                        print("工具反馈：", hint)
-                self.messages.append({
-                    "role": "tool", "tool_call_id": call.id,
-                    "content": json.dumps(result, ensure_ascii=False),
-                })
-            if not self.csv and failed and self.turn.calls >= self.max_sql_attempts:
-                break
-
-        answer = "已达到执行上限，请缩小问题范围。"
-        self.messages.append({"role": "assistant", "content": answer})
-        return answer
+        messages = self.messages + [{"role": "user", "content": user_input}]
+        indices = [i for i, m in enumerate(messages) if m["role"] == "user"]
+        if len(indices) > self.max_history_turns:
+            messages = [messages[0], *messages[indices[-self.max_history_turns]:]]
+        result = self.graph.invoke(
+            {"messages": messages, "turn": Turn(), "answer": "", "failed": False},
+            {"recursion_limit": 3 * self.max_steps + 4},
+        )
+        self.messages, self.turn = result["messages"], result["turn"]
+        return result["answer"]
 
 
 def main():

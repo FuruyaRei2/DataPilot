@@ -34,6 +34,10 @@ class AgentTest(unittest.TestCase):
         ]
         self.assertEqual(self.agent.run("订单数"), "一共 20 笔。")
         self.assertEqual(self.agent.turn.calls, 3)
+        self.assertEqual(self.agent.turn.path, [
+            "decide", "tools", "recover", "decide", "tools", "recover",
+            "decide", "tools", "decide", "finish",
+        ])
         feedback = self.agent.messages[3]
         self.assertEqual(feedback["tool_call_id"], "c1")
         self.assertIn("字段错误", feedback["content"])
