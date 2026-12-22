@@ -1,0 +1,10 @@
+{"id":"rule_001","type":"metric","title":"销售额","content":"销售额指所有已支付订单的实际成交金额之和。计算公式为 SUM(order_items.unit_price * order_items.quantity)，仅统计 orders.status = 'paid' 的订单。"}
+{"id":"rule_002","type":"metric","title":"客单价","content":"客单价指平均每笔已支付订单的消费金额。计算公式为总销售额除以已支付订单数量。关联订单明细后需要使用 COUNT(DISTINCT orders.order_id) 避免重复计数。"}
+{"id":"rule_003","type":"metric","title":"商品销量","content":"商品销量指已支付订单中商品的购买数量之和，计算公式为 SUM(order_items.quantity)。销量与销售额是不同的指标。"}
+{"id":"rule_004","type":"metric","title":"订单数量","content":"订单数量指订单总笔数，默认包含所有订单状态。关联订单明细表时，应使用 COUNT(DISTINCT orders.order_id) 统计。"}
+{"id":"rule_005","type":"metric","title":"退款率","content":"本项目约定退款率为已退款订单数量除以已支付和已退款订单数量之和，乘以100%，分母为零时返回NULL。"}
+{"id":"rule_006","type":"business","title":"订单状态","content":"订单状态包含四种：paid表示已支付，pending表示待付款，cancelled表示已取消，refunded表示已退款。"}
+{"id":"rule_007","type":"business","title":"地区销售统计","content":"统计不同地区的销售表现时，应使用 orders.region 字段进行分组。用户注册城市使用 users.city 字段。"}
+{"id":"rule_008","type":"business","title":"商品成交价格","content":"products.price 表示商品当前标价，order_items.unit_price 表示订单实际成交单价。计算历史销售额必须使用实际成交单价。"}
+{"id":"rule_009","type":"business","title":"时间统计","content":"订单时间使用 orders.order_time 字段。统计某段时间的数据时，应采用左闭右开的时间区间。"}
+{"id":"rule_010","type":"business","title":"商品销售排行榜","content":"商品销售额排行榜需要关联 orders、order_items 和 products 三张表，按商品编号和商品名称分组，按照销售额降序排列。"}
