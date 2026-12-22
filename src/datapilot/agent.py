@@ -18,7 +18,10 @@ class DataPilotAgent:
     max_sql_attempts = 3
 
     def __init__(self, *, csv=False, llm=None, schema: Schema | None = None, verbose=True,
-                 retrieval="full", retriever=None):
+                 retrieval="full", retriever=None, mcp=False):
+        if csv and mcp:
+            raise ValueError("MCP 查询仅支持 MySQL")
+        self.mcp = mcp
         if csv and retrieval != "full":
             raise ValueError("CSV 模式不能同时使用检索")
         self.retrieval = retrieval
@@ -57,6 +60,10 @@ class DataPilotAgent:
             return execute_tool(name, args)
         if name != "query_sales" or set(args) != {"sql"}:
             raise ValueError("仅允许 query_sales，参数为 sql")
+        if self.mcp:
+            from datapilot.mcp_client import query
+
+            return query(args["sql"])
         return execute_query(args["sql"], self.schema)
 
     def retrieve(self, messages):
@@ -86,13 +93,14 @@ class DataPilotAgent:
 
 def main():
     parser = argparse.ArgumentParser(description="DataPilot 数据分析助手")
+    parser.add_argument("--mcp", action="store_true", help="通过本机 MCP stdio 执行查询")
     parser.add_argument("--csv", action="store_true", help="仅使用教学 CSV，默认使用只读 MySQL")
     parser.add_argument("--rag", choices=("full", *MODES), default="full",
                         help="full 保留全量提示词，其他模式按问题检索")
     parser.add_argument("question", nargs="?", help="可选，回答一个问题后退出")
     args = parser.parse_args()
     try:
-        agent = DataPilotAgent(csv=args.csv, retrieval=args.rag)
+        agent = DataPilotAgent(csv=args.csv, retrieval=args.rag, mcp=args.mcp)
         print("数据源：", "CSV" if args.csv else "MySQL / datapilot_reader")
         if args.question:
             print(agent.run(args.question))
