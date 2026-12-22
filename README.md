@@ -60,3 +60,35 @@ uv run python scripts/evaluate.py --live
 第一条不需要数据库或 API。第二条使用本机 MySQL 和固定工具调用回放，第一题会先请求不存在的字段。第三条才会使用真实模型，发送表结构、问题和查询结果并产生 API 费用。评测会按题新建对话，失败时返回非零退出码。
 
 [查看这次的核对记录和评测结果](docs/evaluation.md)
+
+## 检索增强的 Text-to-SQL
+
+默认 `full` 保留原有全表结构和固定指标提示词。使用 `--rag` 切换检索，不能和 `--csv` 混用。当前机器已经下载模型。新环境在项目根目录执行：
+
+```bash
+uv sync --locked
+uv run python scripts/download_models.py
+uv run datapilot --rag hybrid "北京地区平均每笔已支付订单消费多少元？"
+```
+
+| 模式 | 实现 |
+|---|---|
+| bm25 | jieba 业务分词、保留 SQL 标识符、手写 BM25，无需下载权重 |
+| dense | BGE 中文 CLS 向量，Qdrant 余弦检索 |
+| hybrid | BM25 和向量各召回前 10，RRF 融合，k=60 |
+| rerank | 对融合后的前 10 个候选进行 BGE 交叉编码重排序 |
+
+模型来自 [BGE small zh v1.5](https://huggingface.co/Xenova/bge-small-zh-v1.5) 和 [BGE reranker base](https://huggingface.co/Xenova/bge-reranker-base)。下载脚本固定版本、校验 SHA-256，缓存约 313 MiB 到 Git 忽略的 `.rag/`。推理用本机 ONNX Runtime。当前只有 18 条文档，采用 Qdrant 本地内存模式，每次启动按需重建，不需要单独的向量服务。
+
+知识库包括 10 条业务规则、4 个手写 SQL 示例和 4 张实时反射的表。修改 JSONL 后重启进程。每次检索选最多 3 条规则、1 个示例和 2 个表候选，结合文本提及的表和关联所需的中间表生成提示词。短追问补入上一条用户问题。未命中可用知识或查询出错时回退到全量提示词。SQL 校验始终使用完整的只读业务 Schema。
+
+检索本身不调用外部模型。对话模式会把命中的知识片段发送给配置的大模型。下列第一条仅需要本机 MySQL 和本地模型，第二条是离线回放，最后两条会产生 API 费用。
+
+```bash
+uv run python scripts/evaluate_retrieval.py --details
+uv run python scripts/evaluate.py --rag hybrid
+uv run python scripts/evaluate.py --live --rag full
+uv run python scripts/evaluate.py --live --rag hybrid
+```
+
+详见 [检索和端到端对照结果](docs/evaluation.md#检索实验)。

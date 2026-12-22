@@ -3,7 +3,7 @@
 import hashlib
 import subprocess
 from pathlib import Path
-from tempfile import NamedTemporaryFile
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1] / ".rag/models"
 MODELS = {
@@ -38,13 +38,13 @@ def download():
         ]:
             path = directory / local
             if not matches(path, digest):
-                with NamedTemporaryFile(dir=directory, delete_on_close=False) as tmp:
-                    tmp.close()
-                    subprocess.run(["curl", "-fsSL", "--retry", "2", "-o", tmp.name, base + remote],
+                with TemporaryDirectory(dir=directory) as tmp:
+                    staged = Path(tmp) / local
+                    subprocess.run(["curl", "-fsSL", "--retry", "2", "-o", str(staged), base + remote],
                                    check=True)
-                    if not matches(Path(tmp.name), digest):
+                    if not matches(staged, digest):
                         raise ValueError(f"文件校验失败：{name}/{remote}")
-                    Path(tmp.name).replace(path)
+                    staged.replace(path)
             print(f"OK {folder}/{local}")
 
 

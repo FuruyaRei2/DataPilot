@@ -1,0 +1,18 @@
+{"question":"销售额计算时包含退款订单吗","gold":["rule_001"]}
+{"question":"平均每笔已支付订单消费了多少钱","gold":["rule_002"]}
+{"question":"商品销量是卖出的件数还是交易金额","gold":["rule_003"]}
+{"question":"明细表关联后订单数量如何去重","gold":["rule_004"]}
+{"question":"退款率的分母包括取消的交易吗","gold":["rule_005"]}
+{"question":"pending 和 cancelled 分别代表什么","gold":["rule_006"]}
+{"question":"统计用户所在城市和收货地区有什么区别","gold":["rule_007","table_users"]}
+{"question":"历史成交金额应该用标价还是实际支付的价格","gold":["rule_008"]}
+{"question":"按日期筛选时是否包含最后的时间边界","gold":["rule_009"]}
+{"question":"列出最赚钱的单品，按销售额从大到小排名","gold":["rule_010"]}
+{"question":"每个地区的客单价怎么用 SQL 算","gold":["sql_ticket","rule_002"]}
+{"question":"按月份看退款占比的变化","gold":["sql_refund","rule_005"]}
+{"question":"统计各品类卖出多少件和收入多少元","gold":["sql_category","rule_003"]}
+{"question":"按注册城市看有多少不同买家下过单","gold":["sql_city","table_users"]}
+{"question":"order_time 对应哪个表","gold":["table_orders"]}
+{"question":"订单明细里的 unit_price 和 quantity 在哪里","gold":["table_order_items"]}
+{"question":"商品名称 product_name 和 category 是哪张表的列","gold":["table_products"]}
+{"question":"users 中用户的注册时间和城市","gold":["table_users"]}
