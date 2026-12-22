@@ -11,6 +11,8 @@ class LLMClient:
         )
 
     def chat(self, prompt: str) -> str:
+        """普通对话。"""
+
         response = self.client.chat.completions.create(
             model=Config.LLM_MODEL,
             messages=[
@@ -20,8 +22,17 @@ class LLMClient:
 
         return response.choices[0].message.content or ""
 
+    def chat_with_tools(self, messages: list, tools: list):
+        """支持工具调用的对话。"""
 
-if __name__ == "__main__":
-    llm = LLMClient()
-    result = llm.chat("你好，请简单介绍一下你自己")
-    print(result)
+        response = self.client.chat.completions.create(
+            model=Config.LLM_MODEL,
+            messages=messages,
+            tools=tools,
+            tool_choice="auto",
+            extra_body={
+                "thinking": {"type": "disabled"}
+            }
+        )
+
+        return response.choices[0].message
