@@ -19,5 +19,36 @@ services:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
 
+  redis:
+    image: redis:7-alpine
+    profiles: [app]
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "128mb", "--maxmemory-policy", "volatile-lru"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  web:
+    profiles: [app]
+    build: .
+    depends_on:
+      mysql:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8088:8000"
+    environment:
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: datapilot
+      MYSQL_READER_PASSWORD: ${MYSQL_READER_PASSWORD:-}
+      REDIS_URL: redis://redis:6379/0
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      LLM_BASE_URL: ${LLM_BASE_URL:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+    volumes:
+      - ./.rag/models:/app/.rag/models:ro
+
 volumes:
   mysql_data:

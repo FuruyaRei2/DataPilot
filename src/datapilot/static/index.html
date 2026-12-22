@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DataPilot · 销售分析</title>
+<link href="/style.css" rel="stylesheet">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="bar">
+<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#124c46"/><path d="M8 26V17h4v9zm8 0V11h4v15zm8 0V7h4v19z" fill="#baf4ce"/></svg>
+<strong>DataPilot</strong><span class="tag">模拟电商 · MySQL</span><span id="status" role="status">连接中</span>
+</div></header>
+<main>
+<div class="title"><h1>销售概览</h1><span id="period"></span></div>
+<section class="stats">
+<div><small>已支付销售额</small><b id="sales">—</b></div>
+<div><small>已支付订单</small><b id="orders">—</b></div>
+<div><small>平均每单金额</small><b id="ticket">—</b></div>
+</section>
+<section class="charts">
+<article><h2>月度销售额 <small>万元</small></h2><div id="months"></div><div id="point" aria-live="polite"></div></article>
+<article><h2>地区销售排名 <small>前五名</small></h2><div id="regions"></div></article>
+</section>
+<article class="assistant">
+<div class="title"><h2>问数据</h2>
+<select id="mode" aria-label="检索模式"><option value="full">全量提示词</option><option value="bm25">BM25 关键词</option><option value="dense">BGE 向量</option><option value="hybrid">混合检索</option><option value="rerank">混合 + 重排序</option></select>
+<button id="clear">清空会话</button></div>
+<div id="history" aria-live="polite"></div>
+<div id="examples"><button>北京地区的客单价是多少？</button><button>按月比较退款率</button><button>销售额最高的五个商品</button></div>
+<form><input id="question" placeholder="输入问题或继续追问…" aria-label="数据问题" maxlength="1000" required autocomplete="off"><button id="send" disabled>发送 ↑</button></form>
+<p id="feedback" role="status"></p>
+<small>发送后将使用已配置的模型服务，可能产生 API 费用。保留最近 5 轮，1 小时后过期。</small>
+</article>
+</main></body></html>
