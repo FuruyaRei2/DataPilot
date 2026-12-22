@@ -1,2 +1,3 @@
 def main() -> None:
-    print("Hello from datapilot!")
+    from datapilot.agent import main as run
+    run()

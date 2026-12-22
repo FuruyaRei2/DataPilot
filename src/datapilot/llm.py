@@ -7,7 +7,9 @@ class LLMClient:
     def __init__(self):
         self.client = OpenAI(
             api_key=Config.LLM_API_KEY,
-            base_url=Config.LLM_BASE_URL
+            base_url=Config.LLM_BASE_URL,
+            timeout=45,
+            max_retries=1,
         )
 
     def chat(self, prompt: str) -> str:
