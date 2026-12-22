@@ -90,16 +90,20 @@ def normalize(rows):
     return [tuple(scalar(v) for v in row) for row in rows]
 
 
-def evaluate(live: bool):
+def evaluate(live: bool, mode="full"):
     schema = reflect_schema()
+    from datapilot.retrieval.search import Retriever
+    retriever = Retriever(schema) if mode != "full" else None
     llm = LLMClient() if live else None
+    print("提示词模式", mode)
     print("真实模型执行结果评测" if live else "本地回放（不衡量模型准确率）")
     passed = executed = corrected = 0
     start = perf_counter()
     for i, case in enumerate(CASES, 1):
         with reader_engine().connect() as conn:
             expected = normalize(conn.execute(text(case.reference)).all())
-        agent = DataPilotAgent(llm=llm or Replay(case), schema=schema, verbose=False)
+        agent = DataPilotAgent(llm=llm or Replay(case), schema=schema, verbose=False,
+                               retrieval=mode, retriever=retriever)
         then = perf_counter()
         try:
             agent.run(case.question)
@@ -122,10 +126,15 @@ def evaluate(live: bool):
     n = len(CASES)
     print(f"执行成功 {executed}/{n} 结果匹配 {passed}/{n} 纠错后匹配 {corrected} "
           f"总耗时 {perf_counter()-start:.2f}s")
+    if llm:
+        print(f"输入 {llm.prompt_tokens} tokens，输出 {llm.completion_tokens} tokens")
     return passed == n
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--live", action="store_true", help="向配置的模型发送表结构、问题及工具结果，消耗 API 额度")
-    raise SystemExit(0 if evaluate(parser.parse_args().live) else 1)
+    from datapilot.retrieval.search import MODES
+    parser.add_argument("--rag", choices=("full", *MODES), default="full")
+    args = parser.parse_args()
+    raise SystemExit(0 if evaluate(args.live, args.rag) else 1)

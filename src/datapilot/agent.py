@@ -8,6 +8,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from datapilot.database.executor import execute_query
 from datapilot.database.schema import Schema, reflect_schema
 from datapilot.llm import LLMClient
+from datapilot.retrieval.search import MODES, Retriever
 from datapilot.tools.sql import SQL_TOOL, sql_prompt
 
 
@@ -25,7 +26,12 @@ class DataPilotAgent:
     max_steps = 5
     max_sql_attempts = 3
 
-    def __init__(self, *, csv=False, llm=None, schema: Schema | None = None, verbose=True):
+    def __init__(self, *, csv=False, llm=None, schema: Schema | None = None, verbose=True,
+                 retrieval="full", retriever=None):
+        if csv and retrieval != "full":
+            raise ValueError("CSV 模式不能同时使用检索")
+        self.retrieval = retrieval
+        self.retriever = None
         self.csv = csv
         self.verbose = verbose
         self.llm = llm or LLMClient()
@@ -41,6 +47,8 @@ class DataPilotAgent:
             self.schema = schema or reflect_schema()
             self.tools = [SQL_TOOL]
             self.system_prompt = sql_prompt(self.schema)
+            if retrieval != "full":
+                self.retriever = retriever or Retriever(self.schema)
         self.clear_memory()
 
     def clear_memory(self):
@@ -64,6 +72,16 @@ class DataPilotAgent:
             raise ValueError("仅允许 query_sales，参数为 sql")
         return execute_query(args["sql"], self.schema)
 
+    def _retrieve(self, question):
+        prior = [m["content"] for m in self.messages if m["role"] == "user"][:-1]
+        if prior and (len(question) < 8 or question.startswith(("那", "它", "这", "再"))):
+            question = prior[-1] + " " + question
+        subset, knowledge, hits = self.retriever.context(question, self.retrieval)
+        prompt = sql_prompt(subset, knowledge) if knowledge else self.system_prompt
+        self.messages[0] = {"role": "system", "content": prompt}
+        if self.verbose:
+            print("命中知识：", hits, "选表：", list(subset.columns))
+
     def run(self, user_input: str) -> str:
         # 失败的请求不应留下未配对的 tool_calls 或挤掉上一轮历史。
         previous = self.messages.copy()
@@ -71,6 +89,8 @@ class DataPilotAgent:
         self.messages.append({"role": "user", "content": user_input})
         self._trim_memory()
         try:
+            if self.retriever:
+                self._retrieve(user_input)
             return self._loop()
         except Exception:
             self.messages = previous
@@ -105,6 +125,8 @@ class DataPilotAgent:
                 except (ValueError, TypeError) as exc:
                     # 不把连接错误、凭据或数据库堆栈发送给模型。
                     failed = True
+                    if self.retriever:
+                        self.messages[0] = {"role": "system", "content": self.system_prompt}
                     hint = str(exc)
                     self.turn.errors.append(hint)
                     result = {"error": hint, "action": "请根据表结构及错误提示修正参数后重试"}
@@ -125,10 +147,12 @@ class DataPilotAgent:
 def main():
     parser = argparse.ArgumentParser(description="DataPilot 数据分析助手")
     parser.add_argument("--csv", action="store_true", help="仅使用教学 CSV，默认使用只读 MySQL")
+    parser.add_argument("--rag", choices=("full", *MODES), default="full",
+                        help="full 保留全量提示词，其他模式按问题检索")
     parser.add_argument("question", nargs="?", help="可选，回答一个问题后退出")
     args = parser.parse_args()
     try:
-        agent = DataPilotAgent(csv=args.csv)
+        agent = DataPilotAgent(csv=args.csv, retrieval=args.rag)
         print("数据源：", "CSV" if args.csv else "MySQL / datapilot_reader")
         if args.question:
             print(agent.run(args.question))

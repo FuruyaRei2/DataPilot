@@ -5,6 +5,8 @@ from datapilot.config import Config
 
 class LLMClient:
     def __init__(self):
+        self.prompt_tokens = 0
+        self.completion_tokens = 0
         self.client = OpenAI(
             api_key=Config.LLM_API_KEY,
             base_url=Config.LLM_BASE_URL,
@@ -22,6 +24,9 @@ class LLMClient:
             ]
         )
 
+        if response.usage:
+            self.prompt_tokens += response.usage.prompt_tokens
+            self.completion_tokens += response.usage.completion_tokens
         return response.choices[0].message.content or ""
 
     def chat_with_tools(self, messages: list, tools: list):
@@ -37,4 +42,7 @@ class LLMClient:
             }
         )
 
+        if response.usage:
+            self.prompt_tokens += response.usage.prompt_tokens
+            self.completion_tokens += response.usage.completion_tokens
         return response.choices[0].message
